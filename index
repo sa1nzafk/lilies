@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ASCII Lily Bouquet</title>
+<style>
+:root{--bg:#f6f2ee;--fg:#2b2530;--mut:#7a707f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d0b11;--fg:#efe9f3;--mut:#9a90a1}}
+:root[data-theme="dark"]{--bg:#0d0b11;--fg:#efe9f3;--mut:#9a90a1}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;align-items:center;padding:20px 12px;min-height:100vh;box-sizing:border-box}
+h1{font-size:1.1rem;font-weight:600;margin:0 0 14px;letter-spacing:.02em}
+canvas{width:min(94vw,540px);height:auto;display:block;border-radius:14px;background:#000}
+.ctl{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:center;margin-top:14px;color:var(--mut);font-size:.85rem}
+button{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--mut);border-radius:8px;padding:6px 14px;cursor:pointer}
+input[type=range]{width:110px}
+</style>
+</head>
+<body>
+<h1>🌸 lilies for someone as pretty as them</h1>
+<canvas id="cv" width="840" height="1064"></canvas>
+<div class="ctl"><button id="b">pause</button><button id="r">replay</button><label>speed <input id="s" type="range" min="0.2" max="3" step="0.1" value="1"></label></div>
+<script>
+const W=120,H=76,CW=7,CH=14,S=36,PI=Math.PI;
+const clamp=x=>Math.max(0,Math.min(1,x)),sm=t=>t*t*(3-2*t);
+const hs=a=>{const x=Math.sin(a*12.9898)*43758.5453;return x-Math.floor(x)};
+const norm=v=>{const l=Math.hypot(v[0],v[1],v[2])||1;return[v[0]/l,v[1]/l,v[2]/l]};
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const T1=[0,0,0],T2=[0,0,0];
+const mix=(o,a,b,t)=>{o[0]=a[0]+(b[0]-a[0])*t;o[1]=a[1]+(b[1]-a[1])*t;o[2]=a[2]+(b[2]-a[2])*t;return o};
+// edge, mid, deep, streak, spot colors per flower family
+const FAM=[
+ {e:[232,84,64],m:[204,32,42],d:[128,12,28],s:[150,14,20],sp:[90,8,16]},
+ {e:[246,206,228],m:[226,100,170],d:[172,32,112],s:[160,30,100],sp:[120,16,70]},
+ {e:[252,246,232],m:[238,226,204],d:[226,176,136],s:[232,142,72],sp:[150,70,50]},
+ {e:[252,230,120],m:[236,192,44],d:[214,128,24],s:[210,110,20],sp:[150,70,20]},
+ {e:[176,64,96],m:[124,32,62],d:[74,12,38],s:[60,8,28],sp:[40,4,20]},
+ {e:[250,228,204],m:[238,194,152],d:[222,134,100],s:[226,120,70],sp:[150,70,50]},
+ {e:[226,158,178],m:[182,94,128],d:[132,42,82],s:[120,30,70],sp:[80,16,44]}
+];
+const TH=[196,200,84],GRN=[70,160,80];
+// cx,cy,cz,R,family,rot,dx,dy,dz,delay
+const FL=[
+ [.1,.85,.2,.62,0,.2,-.05,.1,1,.1],
+ [-.45,.05,.3,.65,1,.5,-.35,.1,1,.16],
+ [.45,0,.35,.7,2,.1,.35,.1,1,.22],
+ [0,-.55,.45,.6,5,.4,0,-.25,1,.3],
+ [-.75,.6,0,.45,3,.3,-.5,.3,1,.06],
+ [-.75,-.4,0,.38,3,.8,-.6,-.1,1,.26],
+ [.7,.55,-.1,.45,4,.6,.5,.3,1,.04],
+ [.8,-.5,0,.33,4,.2,.6,-.2,1,.34],
+ [-.05,1.45,-.1,.38,6,.5,0,.4,1,0],
+ [-.45,1.1,-.1,.42,2,.9,-.3,.4,1,.12],
+ [.55,1.1,-.1,.4,3,.1,.4,.4,1,.2]
+];
+// bx,by,bz,dx,dy,dz,length,family,delay
+const BUDS=[[.98,1.15,-.1,.6,1,.1,.5,3,.1],[-.95,1.5,0,-.4,1,0,.45,1,.18],[.3,1.78,-.12,.2,1,-.1,.4,6,0]];
+const MAXN=60000,F=new Float32Array(MAXN*11);let N=0;
+function add(x,y,z,nx,ny,nz,c,m,ch){if(N>=MAXN)return;const i=N++*11;F[i]=x;F[i+1]=y;F[i+2]=z;F[i+3]=nx;F[i+4]=ny;F[i+5]=nz;F[i+6]=c[0];F[i+7]=c[1];F[i+8]=c[2];F[i+9]=m;F[i+10]=ch}
+const BASE=[0,-1.7,0];
+function stem(c,seed,n){
+  const al=seed*2.1,bw=.07*(hs(seed)+.5);
+  for(let i=0;i<=n;i++){const s=i/n,b=Math.sin(PI*s)*bw;
+    add(BASE[0]+(c[0]-BASE[0])*s+b*Math.cos(al),BASE[1]+(c[1]-BASE[1])*s,BASE[2]+(c[2]-BASE[2])*s+b*Math.sin(al),0,0,1,GRN,1,124);}
+}
+function flower(f,t,seed){
+  const [cx,cy,cz,R,fi,rot,dx,dy,dz]=f,Fm=FAM[fi];
+  const g=sm(clamp(t/.5));if(g<=0)return;
+  const c=[0,1,2].map(i=>BASE[i]+([cx,cy,cz][i]-BASE[i])*g);
+  stem(c,seed,34);
+  const ts=clamp((t-.3)/.3);if(ts<=0)return;
+  const o=sm(clamp((t-.55)/.45));
+  const up=norm([cx-BASE[0],cy-BASE[1]+.3,cz-BASE[2]]),df=norm([dx,dy,dz]);
+  const d=norm(up.map((v,i)=>v*(1-o)+df[i]*o));
+  const u=norm(cross(d,Math.abs(d[1])>.9?[1,0,0]:[0,1,0])),v=cross(d,u);
+  const Rr=R*(.25+.75*ts),W0=Rr*.36,ns=Math.max(14,Math.ceil(R*44)),nv=Math.max(5,Math.ceil(R*12));
+  for(let k=0;k<6;k++){
+    const inner=k&1,lenK=(inner?.93:1)*(.96+.08*hs(seed*5+k)),wK=inner?1.12:.86,dth=(hs(seed*7+k)-.5)*.28;
+    const ph=k*1.0472+rot,cp=Math.cos(ph),sp=Math.sin(ph);
+    const rd=[0,1,2].map(j=>cp*u[j]+sp*v[j]),side=[0,1,2].map(j=>-sp*u[j]+cp*v[j]);
+    let p=c.slice();
+    for(let i=0;i<ns;i++){
+      const s=(i+.5)/ns,th=(1-o)*(.2*Math.sin(PI*s*.9)+.1)+o*(.5+.75*s+.5*s*s*s+dth);
+      const tg=[0,1,2].map(j=>Math.sin(th)*rd[j]+Math.cos(th)*d[j]),dl=Rr*lenK/ns;
+      p=p.map((x,j)=>x+tg[j]*dl*.5);
+      const w=W0*wK*(Math.pow(Math.sin(PI*Math.pow(s,.8)),.9)+.12*(1-s))*(1+.09*Math.sin(s*13+k*1.7)*o),n=norm(cross(side,tg));
+      if(s<.14)mix(T1,TH,Fm.d,s/.14);else if(s<.55)mix(T1,Fm.d,Fm.m,(s-.14)/.41);else mix(T1,Fm.m,Fm.e,(s-.55)/.45*.9);
+      for(let vi=-nv;vi<=nv;vi++){
+        const vv=vi/nv,av=Math.abs(vv);
+        mix(T2,T1,Fm.e,av*av*.4);
+        if(av<.09&&s>.06)mix(T2,T2,Fm.s,.65);
+        const col=(o>.35&&s>.1&&s<.6&&hs(k*97+i*13+vi*7+seed)>.82+s*.25)?Fm.sp:T2;
+        const cu=vv*vv*.05*Rr*(1-o*.6)+.05*Rr*o*Math.sin(s*10+vv*4+k)*av*av;
+        add(p[0]+side[0]*vv*w+n[0]*cu,p[1]+side[1]*vv*w+n[1]*cu,p[2]+side[2]*vv*w+n[2]*cu,n[0],n[1],n[2],col,.8+.2*(1-av),0);
+      }
+      p=p.map((x,j)=>x+tg[j]*dl*.5);
+    }
+  }
+  if(o>.15){
+    const lf=.75*R*o;
+    for(let k=0;k<6;k++){
+      const ph=k*1.0472+rot+.52+(hs(seed+k)-.5)*.3,cp=Math.cos(ph),sp=Math.sin(ph),rd=[0,1,2].map(j=>cp*u[j]+sp*v[j]);
+      const at=s=>[0,1,2].map(j=>c[j]+rd[j]*lf*.55*s*(.6+.4*s)+d[j]*lf*(.9*s-.35*s*s));
+      for(let i=1;i<=10;i++){const q=at(i/10);add(q[0],q[1],q[2],0,0,1,[222,232,176],1,46)}
+      const e=at(1);
+      for(let a=0;a<5;a++)add(e[0]+rd[0]*.012*a+d[0]*.01*a,e[1]+rd[1]*.012*a+d[1]*.01*a,e[2]+rd[2]*.012*a+d[2]*.01*a+.02,0,0,1,a%2?[232,150,48]:[150,66,28],1,a%2?37:64);
+    }
+    const lp=lf*1.25;
+    for(let i=1;i<=12;i++){const s=i/12;add(c[0]+d[0]*lp*s+u[0]*.12*lp*s*s,c[1]+d[1]*lp*s+u[1]*.12*lp*s*s,c[2]+d[2]*lp*s+u[2]*.12*lp*s*s,0,0,1,[210,226,120],1,58)}
+    for(let a=0;a<3;a++){const an=a*2.09;add(c[0]+d[0]*lp+u[0]*(.12*lp+.012*Math.cos(an))+v[0]*.012*Math.sin(an),c[1]+d[1]*lp+u[1]*(.12*lp+.012*Math.cos(an))+v[1]*.012*Math.sin(an),c[2]+d[2]*lp+u[2]*(.12*lp+.012*Math.cos(an))+v[2]*.012*Math.sin(an)+.02,0,0,1,[200,232,90],1,42)}
+  }
+}
+function bud(b,t,seed){
+  const [bx,by,bz,dx,dy,dz,len,fi]=b,Fm=FAM[fi],g=sm(clamp(t/.8));if(g<=0)return;
+  const c=[0,1,2].map(i=>BASE[i]+([bx,by,bz][i]-BASE[i])*g);
+  stem(c,seed+20,26);
+  if(g<.25)return;
+  const L=len*g,d=norm([dx,dy,dz]),u=norm(cross(d,[0,0,1])),v=cross(d,u);
+  for(let i=0;i<=14;i++){const s=i/14,r=.11*L*Math.pow(Math.sin(PI*Math.pow(s,.9)),.8)+.008;
+    for(let a=0;a<12;a++){const an=a*.5236,rx=Math.cos(an),ry=Math.sin(an),n=[0,1,2].map(j=>u[j]*rx+v[j]*ry);
+      mix(T1,[60,150,70],Fm.m,clamp((s-.45)/.5));if(a%4==0)mix(T1,T1,Fm.d,.4);
+      add(c[0]+d[0]*s*L+n[0]*r,c[1]+d[1]*s*L+n[1]*r,c[2]+d[2]*s*L+n[2]*r,n[0],n[1],n[2],T1,.8+.2*Math.abs(Math.sin(an*1.5)),0);}}
+}
+function leaves(lg){
+  if(lg<=0)return;
+  for(let b=0;b<18;b++){
+    const az=b*2.399,al=.35+.75*hs(b),len=(.55+.6*hs(b+9))*lg,ca=Math.cos(az),sa=Math.sin(az);
+    const dir=[Math.sin(al)*ca,Math.cos(al),Math.sin(al)*sa],bx=.05*ca,bz=.05*sa;
+    for(let i=1;i<=28;i++){const s=i/28;mix(T1,[24,84,40],[112,198,98],s);
+      for(let v=-3;v<=3;v++){const w=.075*Math.sin(PI*Math.pow(s,.8))*(v/3);
+        const col=v==0?mix(T2,T1,[14,56,26],.45):T1;
+        add(bx+dir[0]*s*len*(1+.35*s)-sa*w,BASE[1]+dir[1]*s*len-.7*s*s*len,bz+dir[2]*s*len*(1+.35*s)+ca*w,ca*.5,.8,sa*.5,col,.6+.4*Math.abs(Math.sin(s*5+b+v*.6)),0);}}
+  }
+}
+const stars=[];for(let i=0;i<90;i++)stars.push([Math.floor(hs(i*3+1)*W),Math.floor(hs(i*5+2)*H),2+Math.floor(hs(i)*3)]);
+const cv=document.getElementById("cv"),ctx=cv.getContext("2d");
+const Ld=norm([.2,.4,.9]),CHR=".:+*%&#@";
+let clock=0,play=true,spd=1,last=performance.now(),acc=0;
+function frame(){
+  const c=clock%14,p=c<8?c/8:c<12?1:1-(c-12)/2;
+  N=0;leaves(sm(clamp(p*2.5)));
+  BUDS.forEach((b,i)=>bud(b,clamp((p-b[8])/.6),i));
+  FL.forEach((f,i)=>flower(f,clamp((p-f[9])/.6),i+1));
+  const z=new Float32Array(W*H).fill(-1e9),ch=new Uint8Array(W*H),lv=new Uint8Array(W*H),pr=new Uint8Array(W*H),pg=new Uint8Array(W*H),pb=new Uint8Array(W*H);
+  const ang=.2*Math.sin(clock*.5),ca=Math.cos(ang),sa=Math.sin(ang);
+  for(let q=0;q<N;q++){
+    const i0=q*11,x=F[i0],y=F[i0+1],zz=F[i0+2];
+    const X=x*ca+zz*sa,Z=-x*sa+zz*ca,fz=1/(1-Z*.12);
+    const sx=Math.round(W/2+X*S*fz),sy=Math.round(H*.5-y*S*.5*fz);
+    if(sx<0||sx>=W||sy<0||sy>=H)continue;
+    const i=sy*W+sx;if(Z<=z[i])continue;z[i]=Z;
+    const code=F[i0+10],jit=(hs(sx*31+sy*17)-.5)*.4;
+    let lum;
+    if(code)lum=.8;else{
+      const nx=F[i0+3]*ca+F[i0+5]*sa,nz=-F[i0+3]*sa+F[i0+5]*ca,ny=F[i0+4],nl=Math.hypot(nx,ny,nz)||1;
+      lum=(.45+.55*Math.abs(nx*Ld[0]+ny*Ld[1]+nz*Ld[2])/nl)*F[i0+9];
+    }
+    const l=Math.max(0,Math.min(7,Math.floor(clamp(lum+jit)*7.99)));
+    lv[i]=l;ch[i]=code||CHR.charCodeAt(l);pr[i]=F[i0+6];pg[i]=F[i0+7];pb[i]=F[i0+8];
+  }
+  for(const s of stars){const i=s[1]*W+s[0];if(!ch[i]){ch[i]=46;lv[i]=3;const v=60+s[2]*25;pr[i]=pg[i]=pb[i]=v}}
+  ctx.fillStyle="#000";ctx.fillRect(0,0,cv.width,cv.height);
+  ctx.font="bold 12px ui-monospace,Menlo,Consolas,monospace";ctx.textBaseline="alphabetic";
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x;if(!ch[i])continue;
+    const m=.42+.075*lv[i];
+    ctx.fillStyle=`rgb(${Math.min(255,pr[i]*m)|0},${Math.min(255,pg[i]*m)|0},${Math.min(255,pb[i]*m)|0})`;
+    ctx.fillText(String.fromCharCode(ch[i]),x*CW,y*CH+11);}
+}
+function loop(now){const dt=(now-last)/1000;last=now;acc+=dt;
+  if(acc>=1/30){if(play)clock+=Math.min(.1,acc)*spd;acc=0;frame()}
+  requestAnimationFrame(loop)}
+document.getElementById("b").onclick=e=>{play=!play;e.target.textContent=play?"pause":"play"};
+document.getElementById("r").onclick=()=>{clock=0};
+document.getElementById("s").oninput=e=>{spd=+e.target.value};
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
